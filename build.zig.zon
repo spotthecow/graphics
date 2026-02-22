@@ -27,6 +27,10 @@
             .url = "git+https://github.com/tiawl/cimgui.zig#4b241421d38873ef8c4a00475b30e0b00318143e",
             .hash = "cimgui_zig-1.0.0-2XubkqoDvgCbA2le-5nKhrN7NMA-RQYHaM8_g3SYHPqC",
         },
+        .vulkan_zig = .{
+            .url = "git+https://github.com/Snektron/vulkan-zig#3ada9e2989bab70090a55f0f6fac19ea90d06357",
+            .hash = "vulkan-0.0.0-r7Ytx6FIAwD3QyrrJhvObO0YSZ6WEkMGSCPKbhM__HFd",
+        },
     },
     .fingerprint = 0xc0c9bc589d32e091, // Changing this has security and trust implications.
     // Tracks the earliest Zig version that the package considers to be a
