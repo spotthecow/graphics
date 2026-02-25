@@ -1,3 +1,6 @@
+const std = @import("std");
+const vk = @import("vulkan");
+
 const c = @cImport({
     @cInclude("dcimgui.h");
     @cInclude("SDL3/SDL.h");
@@ -23,11 +26,24 @@ pub const sdl = struct {
     pub const init = c.SDL_Init;
     pub const pollEvent = c.SDL_PollEvent;
     pub const quit = c.SDL_Quit;
-    pub const setWindowTitle = c.SDL_SetWindowTitle;
+    pub const setWindowTitleb = c.SDL_SetWindowTitle;
     pub const showWindow = c.SDL_ShowWindow;
-    pub const vulkan_CreateSurface = c.SDL_Vulkan_CreateSurface;
     pub const vulkan_GetInstanceExtensions = c.SDL_Vulkan_GetInstanceExtensions;
     pub const vulkan_GetVkGetInstanceProcAddr = c.SDL_Vulkan_GetVkGetInstanceProcAddr;
+    pub const vulkan_GetPresentationSupport = c.SDL_Vulkan_GetPresentationSupport;
+    pub const vulkan_LoadLibrary = c.SDL_Vulkan_LoadLibrary;
+
+    pub fn vulkan_CreateSurface(window: *Window, instance: vk.Instance, allocator: ?*const c.struct_VkAllocationCallbacks) !vk.SurfaceKHR {
+        var out_surface: c.VkSurfaceKHR = undefined;
+        const result: bool = c.SDL_Vulkan_CreateSurface(
+            window,
+            @ptrFromInt(@intFromEnum(instance)),
+            allocator,
+            &out_surface,
+        );
+
+        return if (result) @enumFromInt(@intFromPtr(out_surface.?)) else error.SdlCreateError;
+    }
 
     pub const EVENT_KEY_DOWN = c.SDL_EVENT_KEY_DOWN;
     pub const EVENT_KEY_UP = c.SDL_EVENT_KEY_UP;
@@ -62,18 +78,173 @@ pub const vma = struct {
     pub const AllocatorCreateInfo = c.VmaAllocatorCreateInfo;
     pub const MemoryUsage = c.VmaMemoryUsage;
     pub const AllocationCreateInfo = c.VmaAllocationCreateInfo;
+    pub const AllocationInfo = c.VmaAllocationInfo;
 
-    pub const createAllocator = c.vmaCreateAllocator;
+    pub fn createAllocator(create_info: *const vma.AllocatorCreateInfo) !vma.Allocator {
+        var out_allocator: vma.Allocator = undefined;
+        const result: vk.Result = @enumFromInt(c.vmaCreateAllocator(create_info, &out_allocator));
+        return switch (result) {
+            .success => out_allocator,
+            else => error.VmaCreateFailed,
+        };
+    }
     pub const destroyAllocator = c.vmaDestroyAllocator;
-    pub const createBuffer = c.vmaCreateBuffer;
-    pub const destroyBuffer = c.vmaDestroyBuffer;
-    pub const createImage = c.vmaCreateImage;
-    pub const destroyImage = c.vmaDestroyImage;
-    pub const mapMemory = c.vmaMapMemory;
-    pub const unmapMemory = c.vmaUnmapMemory;
     pub const flushAllocation = c.vmaFlushAllocation;
+    pub fn createImage(
+        allocator: vma.Allocator,
+        image_ci: *const vk.ImageCreateInfo,
+        alloc_ci: *const AllocationCreateInfo,
+    ) !struct { image: vk.Image, allocation: Allocation, alloc_info: AllocationInfo } {
+        var out_image: c.VkImage = undefined;
+        var out_allocation: Allocation = undefined;
+        var out_alloc_info: AllocationInfo = undefined;
+
+        const result: vk.Result = @enumFromInt(c.vmaCreateImage(
+            allocator,
+            @ptrCast(image_ci),
+            alloc_ci,
+            &out_image,
+            &out_allocation,
+            &out_alloc_info,
+        ));
+
+        return switch (result) {
+            .success => .{
+                .image = @enumFromInt(@intFromPtr(out_image)),
+                .allocation = out_allocation,
+                .alloc_info = out_alloc_info,
+            },
+            else => error.VmaAllocationError,
+        };
+    }
+
+    pub fn destroyImage(allocator: Allocator, image: vk.Image, allocation: Allocation) void {
+        c.vmaDestroyImage(allocator, @ptrFromInt(@intFromEnum(image)), allocation);
+    }
+
+    pub fn createBuffer(
+        allocator: Allocator,
+        buffer_ci: vk.BufferCreateInfo,
+        alloc_ci: AllocationCreateInfo,
+    ) !struct { buffer: vk.Buffer, allocation: Allocation } {
+        var buffer_out: c.VkBuffer = undefined;
+        var allocation_out: Allocation = undefined;
+
+        const result: vk.Result = @enumFromInt(c.vmaCreateBuffer(
+            allocator,
+            @ptrCast(&buffer_ci),
+            &alloc_ci,
+            &buffer_out,
+            &allocation_out,
+            null,
+        ));
+
+        return switch (result) {
+            .success => .{ .buffer = @enumFromInt(@intFromPtr(buffer_out)), .allocation = allocation_out },
+            else => error.VmaBufferCreateError,
+        };
+    }
+
+    pub fn destroyBuffer(allocator: Allocator, buffer: vk.Buffer, allocation: Allocation) void {
+        c.vmaDestroyBuffer(allocator, @ptrFromInt(@intFromEnum(buffer)), allocation);
+    }
+
+    pub fn mapMemory(allocator: Allocator, allocation: Allocation) !*anyopaque {
+        var data: ?*anyopaque = undefined;
+        const result: vk.Result = @enumFromInt(c.vmaMapMemory(allocator, allocation, &data));
+
+        return switch (result) {
+            .success => data.?,
+            else => error.VmaMemoryMapError,
+        };
+    }
+
+    //pub extern fn vmaMapMemory(allocator: VmaAllocator, allocation: VmaAllocation, ppData: [*c]?*anyopaque) VkResult;
+
+    pub const unmapMemory = c.vmaUnmapMemory;
 
     pub const MEMORY_USAGE_CPU_TO_GPU = c.VMA_MEMORY_USAGE_CPU_TO_GPU;
     pub const MEMORY_USAGE_CPU_ONLY = c.VMA_MEMORY_USAGE_CPU_ONLY;
     pub const MEMORY_USAGE_GPU_ONLY = c.VMA_MEMORY_USAGE_GPU_ONLY;
+    pub const ALLOCATION_CREATE_DEDICATED_MEMORY_BIT = c.VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+    pub const MEMORY_USAGE_AUTO = c.VMA_MEMORY_USAGE_AUTO;
+    pub const ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT = c.VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+    pub const ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT = c.VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT;
+    pub const ALLOCATION_CREATE_MAPPED_BIT = c.VMA_ALLOCATION_CREATE_MAPPED_BIT;
+};
+
+//
+// tinyobj types
+//
+
+pub const tinyobj = struct {
+    pub const Attrib = c.tinyobj_attrib_t;
+    pub const Shape = c.tinyobj_shape_t;
+    pub const Material = c.tinyobj_material_t;
+
+    pub const attrib_free = c.tinyobj_attrib_free;
+
+    pub fn shapes_free(shapes: []Shape) void {
+        c.tinyobj_shapes_free(shapes.ptr, shapes.len);
+    }
+
+    pub fn materials_free(materials: []Material) void {
+        c.tinyobj_materials_free(materials.ptr, materials.len);
+    }
+
+    fn fileReader(
+        ctx: ?*anyopaque,
+        filename: [*c]const u8,
+        is_mtl: c_int,
+        obj_filename: [*c]const u8,
+        buf: [*c][*c]u8,
+        len: [*c]usize,
+    ) callconv(.c) void {
+        _ = ctx;
+        _ = is_mtl;
+        _ = obj_filename;
+
+        const alloc = std.heap.c_allocator;
+        const data = std.fs.cwd().readFileAlloc(
+            alloc,
+            std.mem.span(filename),
+            std.math.maxInt(usize),
+        ) catch |err| {
+            std.log.err("tinyobj filereader failed to read file: {}", .{err});
+            return;
+        };
+
+        buf.* = data.ptr;
+        len.* = data.len;
+    }
+
+    pub fn loadObjAlloc(path: [*:0]const u8) !struct { attrib: Attrib, shapes: []Shape, materials: ?[]Material } {
+        var attrib_out: Attrib = undefined;
+        var shapes_out: [*c]Shape = undefined;
+        var num_shapes_out: usize = 0;
+        var materials_out: [*c]Material = undefined;
+        var num_materials_out: usize = 0;
+        const flags = c.TINYOBJ_FLAG_TRIANGULATE;
+
+        const result = c.tinyobj_parse_obj(
+            &attrib_out,
+            &shapes_out,
+            &num_shapes_out,
+            &materials_out,
+            &num_materials_out,
+            path,
+            fileReader,
+            null,
+            flags,
+        );
+
+        return switch (result) {
+            c.TINYOBJ_SUCCESS => .{
+                .attrib = attrib_out,
+                .shapes = shapes_out[0..num_shapes_out],
+                .materials = if (materials_out) |materials| materials[0..num_materials_out] else null,
+            },
+            else => error.TinyObjLoadFailure,
+        };
+    }
 };

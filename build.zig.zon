@@ -31,6 +31,10 @@
             .url = "git+https://github.com/Snektron/vulkan-zig#3ada9e2989bab70090a55f0f6fac19ea90d06357",
             .hash = "vulkan-0.0.0-r7Ytx6FIAwD3QyrrJhvObO0YSZ6WEkMGSCPKbhM__HFd",
         },
+        .zalgebra = .{
+            .url = "git+https://github.com/kooparse/zalgebra.git#fe19b7816f03d86d56d4fa62f943664edf5d367f",
+            .hash = "zalgebra-0.0.0-aaiVSrp2AQBLjd3lvhR0ILaVDHeqOpwNFCp0ZJHj0xhk",
+        },
     },
     .fingerprint = 0xc0c9bc589d32e091, // Changing this has security and trust implications.
     // Tracks the earliest Zig version that the package considers to be a

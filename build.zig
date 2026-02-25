@@ -22,6 +22,10 @@ pub fn build(b: *std.Build) void {
     }).module("vulkan-zig");
     exe.root_module.addImport("vulkan", vulkan);
 
+    // zalgebra math library https://github.com/kooparse/zalgebra
+    const zalgebra = b.dependency("zalgebra", .{}).module("zalgebra");
+    exe.root_module.addImport("zalgebra", zalgebra);
+
     // cimgui.zig https://github.com/tiawl/cimgui.zig
     const cimgui_lib = b.dependency("cimgui_zig", .{
         .target = target,
@@ -35,6 +39,12 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addCSourceFile(.{ .file = b.path("src/vk_mem_alloc.cpp") });
     exe.root_module.linkSystemLibrary("vulkan", .{});
     exe.root_module.link_libcpp = true;
+
+    // tinyobjloader-c https://github.com/syoyo/tinyobjloader-c
+    exe.root_module.addCSourceFile(.{ .file = b.path("src/tinyobj_loader_c.c") });
+
+    // stb_image https://github.com/nothings/stb/blob/master/stb_image.h
+    exe.root_module.addCSourceFile(.{ .file = b.path("src/stb_image.c") });
 
     // Include headers
     exe.root_module.addIncludePath(b.path("include/"));
