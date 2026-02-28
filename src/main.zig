@@ -8,6 +8,7 @@ const util = @import("util.zig");
 const vma = c.vma;
 const sdl = c.sdl;
 const tinyobj = c.tinyobj;
+const ktx = c.ktx;
 
 const Vertex = util.Vertex;
 const ShaderData = util.ShaderData;
@@ -105,7 +106,10 @@ pub fn main() !void {
     };
     const enabled_vk10_features = vk.PhysicalDeviceFeatures{ .sampler_anisotropy = .true };
 
-    const device_extensions = [_][*:0]const u8{vk.extensions.khr_swapchain.name};
+    const device_extensions = if (builtin.os.tag == .macos)
+        [_][*:0]const u8{ vk.extensions.khr_swapchain.name, vk.extensions.khr_portability_subset.name }
+    else
+        [_][*:0]const u8{vk.extensions.khr_swapchain.name};
 
     const device_ci = vk.DeviceCreateInfo{
         .p_next = @ptrCast(@constCast(&enabled_vk13_features)),
@@ -124,6 +128,7 @@ pub fn main() !void {
         .physicalDevice = @ptrFromInt(@intFromEnum(devices[device_index])),
         .device = @ptrFromInt(@intFromEnum(device)),
         .instance = @ptrFromInt(@intFromEnum(instance)),
+        .flags = vma.ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
     };
 
     const vma_allocator = try vma.createAllocator(&allocator_ci);
@@ -137,13 +142,21 @@ pub fn main() !void {
         devices[device_index],
         surface,
     );
+    const surface_fmts = try instance_dispatch.getPhysicalDeviceSurfaceFormatsAllocKHR(devices[device_index], surface, allocator);
 
-    const image_format: vk.Format = .r8g8b8a8_srgb;
+    const image_fmt: vk.SurfaceFormatKHR = for (surface_fmts) |fmt| {
+        if (fmt.color_space == .srgb_nonlinear_khr and fmt.format == .b8g8r8a8_srgb) {
+            break fmt;
+        }
+    } else {
+        @panic("wanted to use srgb_nonlinear_khr and b8g8r8a8_srgb but no surfaces found were able to support them.");
+    };
+
     const swapchain_ci = vk.SwapchainCreateInfoKHR{
         .surface = surface,
         .min_image_count = surface_caps.min_image_count,
-        .image_format = image_format,
-        .image_color_space = .srgb_nonlinear_khr,
+        .image_format = image_fmt.format,
+        .image_color_space = image_fmt.color_space,
         .image_extent = .{ .width = surface_caps.current_extent.width, .height = surface_caps.current_extent.height },
         .image_array_layers = 1,
         .image_usage = .{ .color_attachment_bit = true },
@@ -214,12 +227,7 @@ pub fn main() !void {
             .base_mip_level = 0,
             .base_array_layer = 0,
         },
-        .components = .{
-            .a = .identity,
-            .b = .identity,
-            .g = .identity,
-            .r = .identity,
-        },
+        .components = util.component_identity,
     };
 
     const depth_image_view = try device_dispatch.createImageView(device, &depth_view_ci, null);
@@ -282,12 +290,226 @@ pub fn main() !void {
     @memcpy(@as([*]u8, @ptrCast(buffer_ptr)) + v_buf_size, std.mem.sliceAsBytes(indices.items));
     vma.unmapMemory(vma_allocator, v_buffer.allocation);
 
-    const shader_data_buffers: [max_frames_in_flight]ShaderDataBuffer = undefined;
-    const command_buffers: [max_frames_in_flight]vk.CommandBuffer = undefined;
+    var shader_data_buffers: [max_frames_in_flight]ShaderDataBuffer = undefined;
+    var command_buffers: [max_frames_in_flight]vk.CommandBuffer = undefined;
 
-    _ = command_buffers;
-    _ = shader_data_buffers;
+    for (0..max_frames_in_flight) |i| {
+        const u_buffer_ci = vk.BufferCreateInfo{
+            .size = @sizeOf(ShaderData),
+            .usage = .{ .shader_device_address_bit = true },
+            .sharing_mode = .exclusive,
+        };
+        const u_buffer_alloc_ci = vma.AllocationCreateInfo{
+            .flags = vma.ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | vma.ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT | vma.ALLOCATION_CREATE_MAPPED_BIT,
+            .usage = vma.MEMORY_USAGE_AUTO,
+        };
+        const buf = try vma.createBuffer(vma_allocator, u_buffer_ci, u_buffer_alloc_ci);
+        shader_data_buffers[i].buffer = buf.buffer;
+        shader_data_buffers[i].allocation = buf.allocation;
+        shader_data_buffers[i].allocation_info = buf.allocation_info;
+
+        const u_buffer_bda_info = vk.BufferDeviceAddressInfo{
+            .buffer = shader_data_buffers[i].buffer,
+        };
+        shader_data_buffers[i].device_address = device_dispatch.getBufferDeviceAddress(device, &u_buffer_bda_info);
+    }
+
+    defer for (shader_data_buffers) |buf| {
+        vma.destroyBuffer(vma_allocator, buf.buffer, buf.allocation);
+    };
+
+    var fences: [max_frames_in_flight]vk.Fence = undefined;
+    var present_semaphores: [max_frames_in_flight]vk.Semaphore = undefined;
+
+    const semaphore_ci = vk.SemaphoreCreateInfo{};
+    const fence_ci = vk.FenceCreateInfo{ .flags = .{ .signaled_bit = true } };
+    for (0..max_frames_in_flight) |i| {
+        fences[i] = try device_dispatch.createFence(device, &fence_ci, null);
+        present_semaphores[i] = try device_dispatch.createSemaphore(device, &semaphore_ci, null);
+    }
+
+    defer for (0..max_frames_in_flight) |i| {
+        device_dispatch.destroyFence(device, fences[i], null);
+        device_dispatch.destroySemaphore(device, present_semaphores[i], null);
+    };
+
+    const render_semaphores = try allocator.alloc(vk.Semaphore, swapchain_images.len);
+    for (render_semaphores) |*semaphore| {
+        semaphore.* = try device_dispatch.createSemaphore(device, &semaphore_ci, null);
+    }
+
+    defer for (render_semaphores) |semaphore| {
+        device_dispatch.destroySemaphore(device, semaphore, null);
+    };
+
+    const command_pool_ci = vk.CommandPoolCreateInfo{
+        .flags = .{ .reset_command_buffer_bit = true },
+        .queue_family_index = queue_family_index,
+    };
+    const command_pool = try device_dispatch.createCommandPool(device, &command_pool_ci, null);
+    defer device_dispatch.destroyCommandPool(device, command_pool, null);
+
+    const cmd_buf_alloc_ci = vk.CommandBufferAllocateInfo{
+        .command_pool = command_pool,
+        .command_buffer_count = max_frames_in_flight,
+        .level = .primary,
+    };
+    // following line does not need to be freed. it should free when command pool destroys
+    try device_dispatch.allocateCommandBuffers(device, &cmd_buf_alloc_ci, &command_buffers);
+
+    const ktx_texture = try ktx.Texture.createFromNamedFile(
+        "assets/spot_texture.ktx",
+        .{ .load_image_data_bit = true },
+    );
+    defer ktx_texture.destroy();
+
+    const tex_img_ci = vk.ImageCreateInfo{
+        .image_type = vk.ImageType.@"2d",
+        .format = ktx_texture.getVkFormat(),
+        .extent = .{ .width = ktx_texture.handle.baseWidth, .height = ktx_texture.handle.baseHeight, .depth = 1 },
+        .mip_levels = ktx_texture.handle.numLevels,
+        .array_layers = 1,
+        .samples = .{ .@"1_bit" = true },
+        .tiling = .optimal,
+        .usage = .{ .transfer_dst_bit = true, .sampled_bit = true },
+        .initial_layout = .undefined,
+        .sharing_mode = .exclusive,
+    };
+    const tex_img_alloc_ci = vma.AllocationCreateInfo{ .usage = vma.MEMORY_USAGE_AUTO };
+    const tex_img = try vma.createImage(vma_allocator, &tex_img_ci, &tex_img_alloc_ci);
+    var texture = util.Texture{
+        .allocation = tex_img.allocation,
+        .image = tex_img.image,
+    };
+    defer vma.destroyImage(vma_allocator, texture.image, texture.allocation);
+
+    const tex_view_ci = vk.ImageViewCreateInfo{
+        .image = texture.image,
+        .view_type = .@"2d",
+        .format = tex_img_ci.format,
+        .components = util.component_identity,
+        .subresource_range = .{
+            .aspect_mask = .{ .color_bit = true },
+            .level_count = ktx_texture.handle.numLevels,
+            .layer_count = 1,
+            .base_mip_level = 0,
+            .base_array_layer = 0,
+        },
+    };
+
+    texture.view = try device_dispatch.createImageView(device, &tex_view_ci, null);
+    defer device_dispatch.destroyImageView(device, texture.view, null);
+
+    const img_src_buffer_ci = vk.BufferCreateInfo{
+        .size = @intCast(ktx_texture.handle.dataSize),
+        .usage = .{ .transfer_src_bit = true },
+        .sharing_mode = .exclusive,
+    };
+    const img_src_alloc_ci = vma.AllocationCreateInfo{
+        .flags = vma.ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | vma.ALLOCATION_CREATE_MAPPED_BIT,
+        .usage = vma.MEMORY_USAGE_AUTO,
+    };
+    const img_src_buffer = try vma.createBuffer(vma_allocator, img_src_buffer_ci, img_src_alloc_ci);
+    @memcpy(@as([*]u8, @ptrCast(img_src_buffer.allocation_info.pMappedData)), ktx_texture.handle.pData[0..ktx_texture.handle.dataSize]);
+    defer vma.destroyBuffer(vma_allocator, img_src_buffer.buffer, img_src_buffer.allocation);
+
+    const fence_one_time_ci = vk.FenceCreateInfo{};
+    const fence_one_time = try device_dispatch.createFence(device, &fence_one_time_ci, null);
+    const cb_one_time_ai = vk.CommandBufferAllocateInfo{
+        .command_pool = command_pool,
+        .command_buffer_count = 1,
+        .level = .primary,
+    };
+    var cb_one_time: vk.CommandBuffer = undefined;
+    try device_dispatch.allocateCommandBuffers(device, &cb_one_time_ai, @ptrCast(&cb_one_time));
+
+    const cb_one_time_bi = vk.CommandBufferBeginInfo{
+        .flags = .{ .one_time_submit_bit = true },
+    };
+    try device_dispatch.beginCommandBuffer(cb_one_time, &cb_one_time_bi);
+
+    const barrier_tex_image = vk.ImageMemoryBarrier2{
+        .dst_stage_mask = .{ .all_transfer_bit = true },
+        .dst_access_mask = .{ .transfer_write_bit = true },
+        .old_layout = .undefined,
+        .new_layout = .transfer_dst_optimal,
+        .image = texture.image,
+        .src_queue_family_index = 0,
+        .dst_queue_family_index = 0,
+        .subresource_range = .{
+            .aspect_mask = .{ .color_bit = true },
+            .level_count = ktx_texture.handle.numLevels,
+            .layer_count = 1,
+            .base_mip_level = 0,
+            .base_array_layer = 0,
+        },
+    };
+
+    var barrier_tex_info = vk.DependencyInfo{
+        .image_memory_barrier_count = 1,
+        .p_image_memory_barriers = @ptrCast(&barrier_tex_image),
+    };
+
+    device_dispatch.cmdPipelineBarrier2(cb_one_time, &barrier_tex_info);
+    const copy_regions = try allocator.alloc(vk.BufferImageCopy, ktx_texture.handle.numLevels);
+    for (copy_regions, 0..copy_regions.len) |*region, i| {
+        const mip_offset = try ktx_texture.getImageOffset(@intCast(i));
+        region.* = vk.BufferImageCopy{
+            .buffer_offset = mip_offset,
+            .image_subresource = .{
+                .aspect_mask = .{ .color_bit = true },
+                .mip_level = @intCast(i),
+                .layer_count = 1,
+                .base_array_layer = 0,
+            },
+            .image_extent = .{
+                .width = ktx_texture.handle.baseWidth >> @intCast(i),
+                .height = ktx_texture.handle.baseHeight >> @intCast(i),
+                .depth = 1,
+            },
+            .buffer_image_height = 0,
+            .buffer_row_length = 0,
+            .image_offset = .{ .x = 0, .y = 0, .z = 0 },
+        };
+    }
+
+    device_dispatch.cmdCopyBufferToImage(
+        cb_one_time,
+        img_src_buffer.buffer,
+        texture.image,
+        .transfer_dst_optimal,
+        @intCast(copy_regions.len),
+        copy_regions.ptr,
+    );
+
+    const barrier_tex_read = vk.ImageMemoryBarrier2{
+        .src_stage_mask = .{ .all_transfer_bit = true },
+        .src_access_mask = .{ .transfer_write_bit = true },
+        .dst_stage_mask = .{ .fragment_shader_bit = true },
+        .dst_access_mask = .{ .shader_read_bit = true },
+        .old_layout = .transfer_dst_optimal,
+        .new_layout = .read_only_optimal,
+        .image = texture.image,
+        .subresource_range = .{
+            .aspect_mask = .{ .color_bit = true },
+            .level_count = ktx_texture.handle.numLevels,
+            .layer_count = 1,
+            .base_mip_level = 0,
+            .base_array_layer = 0,
+        },
+        .dst_queue_family_index = 0,
+        .src_queue_family_index = 0,
+    };
+
+    barrier_tex_info.p_image_memory_barriers = @ptrCast(&barrier_tex_read);
+    device_dispatch.cmdPipelineBarrier2(cb_one_time, &barrier_tex_info);
+    try device_dispatch.endCommandBuffer(cb_one_time);
+    const one_time_si = vk.SubmitInfo{
+        .command_buffer_count = 1,
+        .p_command_buffers = @ptrCast(&cb_one_time),
+    };
+    try device_dispatch.queueSubmit(queue, 1, @ptrCast(&one_time_si), fence_one_time);
+    _ = try device_dispatch.waitForFences(device, 1, @ptrCast(&fence_one_time), .true, std.math.maxInt(u64));
+
     _ = depth_image_view;
-    _ = swapchain_images;
-    _ = queue;
 }

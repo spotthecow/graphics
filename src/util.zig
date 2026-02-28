@@ -16,10 +16,10 @@ pub const Vertex = struct {
 };
 
 pub const ShaderData = struct {
-    projection: Mat4,
-    view: Mat4,
-    model: [3]Mat4,
-    light_pos: Vec4 = Vec4{ 0.0, -10.0, 10.0, 0.0 },
+    projection: Mat4 = Mat4.zero(),
+    view: Mat4 = Mat4.zero(),
+    model: [3]Mat4 = .{ Mat4.zero(), Mat4.zero(), Mat4.zero() },
+    light_pos: Vec4 = Vec4.new(0.0, -10.0, 10.0, 0.0),
     selected: u32 = 1,
 };
 
@@ -28,4 +28,18 @@ pub const ShaderDataBuffer = struct {
     allocation_info: vma.AllocationInfo,
     buffer: vk.Buffer,
     device_address: vk.DeviceAddress,
+};
+
+pub const Texture = struct {
+    allocation: vma.Allocation,
+    image: vk.Image,
+    view: vk.ImageView = .null_handle,
+    sampler: vk.Sampler = .null_handle,
+};
+
+pub const component_identity = vk.ComponentMapping{
+    .r = .identity,
+    .b = .identity,
+    .g = .identity,
+    .a = .identity,
 };

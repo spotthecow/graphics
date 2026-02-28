@@ -8,6 +8,8 @@ const c = @cImport({
     @cInclude("vk_mem_alloc.h");
     @cInclude("stb_image.h");
     @cInclude("tinyobj_loader_c.h");
+    @cInclude("ktx.h");
+    @cInclude("ktxvulkan.h");
 });
 
 //
@@ -79,6 +81,7 @@ pub const vma = struct {
     pub const MemoryUsage = c.VmaMemoryUsage;
     pub const AllocationCreateInfo = c.VmaAllocationCreateInfo;
     pub const AllocationInfo = c.VmaAllocationInfo;
+    pub const VulkanFunctions = c.VmaVulkanFunctions;
 
     pub fn createAllocator(create_info: *const vma.AllocatorCreateInfo) !vma.Allocator {
         var out_allocator: vma.Allocator = undefined;
@@ -126,9 +129,10 @@ pub const vma = struct {
         allocator: Allocator,
         buffer_ci: vk.BufferCreateInfo,
         alloc_ci: AllocationCreateInfo,
-    ) !struct { buffer: vk.Buffer, allocation: Allocation } {
+    ) !struct { buffer: vk.Buffer, allocation: Allocation, allocation_info: AllocationInfo } {
         var buffer_out: c.VkBuffer = undefined;
         var allocation_out: Allocation = undefined;
+        var allocation_info_out: AllocationInfo = undefined;
 
         const result: vk.Result = @enumFromInt(c.vmaCreateBuffer(
             allocator,
@@ -136,11 +140,15 @@ pub const vma = struct {
             &alloc_ci,
             &buffer_out,
             &allocation_out,
-            null,
+            &allocation_info_out,
         ));
 
         return switch (result) {
-            .success => .{ .buffer = @enumFromInt(@intFromPtr(buffer_out)), .allocation = allocation_out },
+            .success => .{
+                .buffer = @enumFromInt(@intFromPtr(buffer_out)),
+                .allocation = allocation_out,
+                .allocation_info = allocation_info_out,
+            },
             else => error.VmaBufferCreateError,
         };
     }
@@ -171,6 +179,7 @@ pub const vma = struct {
     pub const ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT = c.VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
     pub const ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT = c.VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT;
     pub const ALLOCATION_CREATE_MAPPED_BIT = c.VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    pub const ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT = c.VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
 };
 
 //
@@ -247,4 +256,83 @@ pub const tinyobj = struct {
             else => error.TinyObjLoadFailure,
         };
     }
+};
+
+//
+// ktx types
+//
+
+pub const ktx = struct {
+    pub const Handle = *c.ktxTexture;
+    pub const Flags = u32;
+
+    pub const Result = enum(c_uint) {
+        success = 0, // operation was successful.
+        file_data_error, // the data in the file is inconsistent with the spec.
+        file_ispipe, // the file is a pipe or named pipe.
+        file_open_failed, // the target file could not be opened.
+        file_overflow, // the operation would exceed the max file size.
+        file_read_error, // an error occurred while reading from the file.
+        file_seek_error, // an error occurred while seeking in the file.
+        file_unexpected_eof, // file does not have enough data to satisfy request.
+        file_write_error, // an error occurred while writing to the file.
+        gl_error, // gl operations resulted in an error.
+        invalid_operation, // the operation is not allowed in the current state.
+        invalid_value, // a parameter value was not valid.
+        not_found, // requested metadata key or required dynamically loaded gpu function was not found.
+        out_of_memory, // not enough memory to complete the operation.
+        transcode_failed, // transcoding of block compressed texture failed.
+        unknown_file_format, // the file not a ktx file
+        unsupported_texture_type, // the ktx file specifies an unsupported texture type.
+        unsupported_feature, // feature not included in in-use library or not yet implemented.
+        library_not_linked, // library dependency (open_gl or vulkan) not linked into application.
+        decompress_length_error, // decompressed byte count does not match expected byte size
+        decompress_checksum_error, // checksum mismatch when decompressing
+        // KTX_ERROR_MAX_ENUM = KTX_DECOMPRESS_CHECKSUM_ERROR, // For safety checks.
+    };
+
+    pub const TextureCreateFlags = packed struct(Flags) {
+        load_image_data_bit: bool = false,
+        raw_kvdata_bit: bool = false,
+        skip_kvdata_bit: bool = false,
+        check_gltf_basisu_bit: bool = false,
+        _padding: u28 = 0,
+    };
+
+    pub const Texture = struct {
+        handle: Handle,
+
+        pub fn getVkFormat(self: Texture) vk.Format {
+            const result: vk.Format = @enumFromInt(c.ktxTexture_GetVkFormat(self.handle));
+            return result;
+        }
+
+        pub fn getImageOffset(self: Texture, level: u32) !usize {
+            var offset_out: usize = undefined;
+            const result: Result = @enumFromInt(self.handle.vtbl.*.GetImageOffset.?(self.handle, level, 0, 0, @ptrCast(&offset_out)));
+            return switch (result) {
+                .success => offset_out,
+                else => error.KtxError,
+            };
+        }
+
+        pub fn createFromNamedFile(filename: [:0]const u8, create_flags: TextureCreateFlags) !Texture {
+            var handle: Handle = undefined;
+            const result: Result = @enumFromInt(
+                c.ktxTexture_CreateFromNamedFile(filename, @bitCast(create_flags), @ptrCast(&handle)),
+            );
+
+            return switch (result) {
+                .success => Texture{ .handle = handle },
+                else => {
+                    std.log.err("ktx error: {}", .{result});
+                    return error.KtxError;
+                },
+            };
+        }
+
+        pub fn destroy(self: Texture) void {
+            self.handle.vtbl.*.Destroy.?(self.handle);
+        }
+    };
 };

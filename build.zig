@@ -46,8 +46,15 @@ pub fn build(b: *std.Build) void {
     // stb_image https://github.com/nothings/stb/blob/master/stb_image.h
     exe.root_module.addCSourceFile(.{ .file = b.path("src/stb_image.c") });
 
-    // Include headers
+    // libktx https://github.com/KhronosGroup/KTX-Software
+    exe.root_module.addLibraryPath(.{ .cwd_relative = "/usr/local/lib/" });
+    exe.root_module.addIncludePath(.{ .cwd_relative = ("/usr/local/include") });
+    exe.root_module.linkSystemLibrary("ktx", .{});
+
+    // Include vendored headers
     exe.root_module.addIncludePath(b.path("include/"));
+
+    // libc
     exe.root_module.link_libc = true;
 
     b.installArtifact(exe);
