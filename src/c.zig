@@ -24,7 +24,6 @@ pub const sdl = struct {
     pub const createWindow = c.SDL_CreateWindow;
     pub const destroyWindow = c.SDL_DestroyWindow;
     pub const getError = c.SDL_GetError;
-    pub const getWindowSize = c.SDL_GetWindowSize;
     pub const init = c.SDL_Init;
     pub const pollEvent = c.SDL_PollEvent;
     pub const quit = c.SDL_Quit;
@@ -34,6 +33,18 @@ pub const sdl = struct {
     pub const vulkan_GetVkGetInstanceProcAddr = c.SDL_Vulkan_GetVkGetInstanceProcAddr;
     pub const vulkan_GetPresentationSupport = c.SDL_Vulkan_GetPresentationSupport;
     pub const vulkan_LoadLibrary = c.SDL_Vulkan_LoadLibrary;
+    pub const getTicks = c.SDL_GetTicks;
+
+    pub fn getWindowSize(window: *Window) !struct { w: u32, h: u32 } {
+        var w_out: c_int = 0;
+        var h_out: c_int = 0;
+        const success = c.SDL_GetWindowSize(window, &w_out, &h_out);
+        if (success) {
+            return .{ .w = @intCast(w_out), .h = @intCast(h_out) };
+        } else {
+            return error.SdlError;
+        }
+    }
 
     pub fn vulkan_CreateSurface(window: *Window, instance: vk.Instance, allocator: ?*const c.struct_VkAllocationCallbacks) !vk.SurfaceKHR {
         var out_surface: c.VkSurfaceKHR = undefined;
@@ -50,11 +61,14 @@ pub const sdl = struct {
     pub const EVENT_KEY_DOWN = c.SDL_EVENT_KEY_DOWN;
     pub const EVENT_KEY_UP = c.SDL_EVENT_KEY_UP;
     pub const EVENT_QUIT = c.SDL_EVENT_QUIT;
+    pub const EVENT_MOUSE_MOTION = c.SDL_EVENT_MOUSE_MOTION;
+    pub const EVENT_MOUSE_WHEEL = c.SDL_EVENT_MOUSE_WHEEL;
     pub const EVENT_WINDOW_MAXIMIZED = c.SDL_EVENT_WINDOW_MAXIMIZED;
     pub const EVENT_WINDOW_MINIMIZED = c.SDL_EVENT_WINDOW_MINIMIZED;
     pub const EVENT_WINDOW_RESIZED = c.SDL_EVENT_WINDOW_RESIZED;
     pub const FALSE = c.SDL_FALSE;
     pub const INIT_VIDEO = c.SDL_INIT_VIDEO;
+    pub const BUTTON_LEFT = c.SDL_BUTTON_LEFT;
     pub const SCANCODE_A = c.SDL_SCANCODE_A;
     pub const SCANCODE_D = c.SDL_SCANCODE_D;
     pub const SCANCODE_E = c.SDL_SCANCODE_E;
@@ -190,6 +204,7 @@ pub const tinyobj = struct {
     pub const Attrib = c.tinyobj_attrib_t;
     pub const Shape = c.tinyobj_shape_t;
     pub const Material = c.tinyobj_material_t;
+    pub const Face = c.tinyobj_vertex_index_t;
 
     pub const attrib_free = c.tinyobj_attrib_free;
 

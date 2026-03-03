@@ -9,13 +9,13 @@ const Vec3 = za.Vec3;
 const Vec4 = za.Vec4;
 const Mat4 = za.Mat4;
 
-pub const Vertex = struct {
+pub const Vertex = extern struct {
     pos: Vec3,
     normal: Vec3,
     uv: Vec2,
 };
 
-pub const ShaderData = struct {
+pub const ShaderData = extern struct {
     projection: Mat4 = Mat4.zero(),
     view: Mat4 = Mat4.zero(),
     model: [3]Mat4 = .{ Mat4.zero(), Mat4.zero(), Mat4.zero() },

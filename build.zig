@@ -16,6 +16,10 @@ pub fn build(b: *std.Build) void {
         }),
     });
 
+    // on macos some libraries live here
+    exe.root_module.addLibraryPath(.{ .cwd_relative = "/usr/local/lib/" });
+    exe.root_module.addIncludePath(.{ .cwd_relative = ("/usr/local/include") });
+
     // Vulkan zig bindings https://github.com/Snektron/vulkan-zig
     const vulkan = b.dependency("vulkan_zig", .{
         .registry = b.path("vendor/vk.xml"),
@@ -47,8 +51,6 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addCSourceFile(.{ .file = b.path("src/stb_image.c") });
 
     // libktx https://github.com/KhronosGroup/KTX-Software
-    exe.root_module.addLibraryPath(.{ .cwd_relative = "/usr/local/lib/" });
-    exe.root_module.addIncludePath(.{ .cwd_relative = ("/usr/local/include") });
     exe.root_module.linkSystemLibrary("ktx", .{});
 
     // Include vendored headers
@@ -56,6 +58,9 @@ pub fn build(b: *std.Build) void {
 
     // libc
     exe.root_module.link_libc = true;
+
+    // shaders
+    addShader(b, exe, "shader");
 
     b.installArtifact(exe);
 
@@ -73,4 +78,23 @@ pub fn build(b: *std.Build) void {
     const exe_tests = b.addTest(.{ .root_module = exe.root_module });
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&b.addRunArtifact(exe_tests).step);
+
+    // Check step for zls build_on_save
+    const check = b.step("check", "Check if compiles");
+    check.dependOn(&exe.step);
+}
+
+fn addShader(b: *std.Build, exe: *std.Build.Step.Compile, name: []const u8) void {
+    std.debug.print("shader", .{});
+    const source = std.fmt.allocPrint(b.allocator, "shaders/{s}.slang", .{name}) catch @panic("OOM");
+    const outpath = std.fmt.allocPrint(b.allocator, "src/shaders/{s}.spv", .{name}) catch @panic("OOM");
+
+    const shader_compilation = b.addSystemCommand(&.{"slangc"});
+    shader_compilation.addFileArg(b.path(source));
+    shader_compilation.addArg("-target");
+    shader_compilation.addArg("spirv");
+    shader_compilation.addArg("-o");
+    shader_compilation.addArg(outpath);
+
+    exe.step.dependOn(&shader_compilation.step);
 }
