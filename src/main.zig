@@ -247,7 +247,7 @@ pub fn main() !void {
 
     var depth_image_view = try device_dispatch.createImageView(device, &depth_view_ci, null);
 
-    const spot = try tinyobj.loadObjAlloc("assets/spot_normals_fixed.obj");
+    const spot = try tinyobj.loadObjAlloc("assets/spot_smooth.obj");
     defer tinyobj.attrib_free(@constCast(&spot.attrib));
     defer tinyobj.shapes_free(spot.shapes);
     defer if (spot.materials) |mats| tinyobj.materials_free(mats);
@@ -1003,7 +1003,7 @@ pub fn main() !void {
             }
 
             if (event.type == sdl.EVENT_MOUSE_WHEEL) {
-                cam_pos.zMut().* += event.wheel.y * elapsed_time;
+                cam_pos.zMut().* += event.wheel.y * elapsed_time * 0.2;
             }
 
             if (event.type == sdl.EVENT_WINDOW_RESIZED) {
@@ -1067,26 +1067,10 @@ pub fn main() !void {
             }
         }
     }
-}
 
-//     vkDestroySwapchainKHR(device, swapchainCI.oldSwapchain, nullptr);
-//     vmaDestroyImage(allocator, depthImage, depthImageAllocation);
-//     vkDestroyImageView(device, depthImageView, nullptr);
-//     depthImageCI.extent = { .width = static_cast<uint32_t>(window.getSize().x), .height = static_cast<uint32_t>(window.getSize().y), .depth = 1 };
-//     VmaAllocationCreateInfo allocCI{
-//         .flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT,
-//         .usage = VMA_MEMORY_USAGE_AUTO
-//     };
-//     chk(vmaCreateImage(allocator, &depthImageCI, &allocCI, &depthImage, &depthImageAllocation, nullptr));
-//     VkImageViewCreateInfo viewCI{
-//         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-//         .image = depthImage,
-//         .viewType = VK_IMAGE_VIEW_TYPE_2D,
-//         .format = depthFormat,
-//         .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .levelCount = 1, .layerCount = 1 }
-//     };
-//     chk(vkCreateImageView(device, &viewCI, nullptr, &depthImageView));
-// }
+    // quit
+    try device_dispatch.deviceWaitIdle(device);
+}
 
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
