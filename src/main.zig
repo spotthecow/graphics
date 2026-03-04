@@ -621,7 +621,7 @@ pub fn main() !void {
         null,
     );
 
-    const shader = @embedFile("shaders/shader.spv");
+    const shader = @embedFile("shaders/tri.spv");
     const shader_module_ci = vk.ShaderModuleCreateInfo{
         .code_size = shader.len,
         .p_code = @ptrCast(@alignCast(shader.ptr)),
@@ -641,23 +641,23 @@ pub fn main() !void {
     };
     const pipeline_layout = try device_dispatch.createPipelineLayout(device, &pipeline_layout_ci, null);
 
-    const vertex_binding = vk.VertexInputBindingDescription{
-        .binding = 0,
-        .stride = @sizeOf(Vertex),
-        .input_rate = .vertex,
-    };
+    // const vertex_binding = vk.VertexInputBindingDescription{
+    //     .binding = 0,
+    //     .stride = @sizeOf(Vertex),
+    //     .input_rate = .vertex,
+    // };
 
-    const vertex_attributes = [_]vk.VertexInputAttributeDescription{
-        .{ .location = 0, .binding = 0, .format = .r32g32b32_sfloat, .offset = @offsetOf(Vertex, "pos") },
-        .{ .location = 1, .binding = 0, .format = .r32g32b32_sfloat, .offset = @offsetOf(Vertex, "normal") },
-        .{ .location = 2, .binding = 0, .format = .r32g32_sfloat, .offset = @offsetOf(Vertex, "uv") },
-    };
+    // const vertex_attributes = [_]vk.VertexInputAttributeDescription{
+    //     .{ .location = 0, .binding = 0, .format = .r32g32b32_sfloat, .offset = @offsetOf(Vertex, "pos") },
+    //     .{ .location = 1, .binding = 0, .format = .r32g32b32_sfloat, .offset = @offsetOf(Vertex, "normal") },
+    //     .{ .location = 2, .binding = 0, .format = .r32g32_sfloat, .offset = @offsetOf(Vertex, "uv") },
+    // };
 
     const vertex_input_state = vk.PipelineVertexInputStateCreateInfo{
-        .vertex_binding_description_count = 1,
-        .p_vertex_binding_descriptions = @ptrCast(&vertex_binding),
-        .vertex_attribute_description_count = @intCast(vertex_attributes.len),
-        .p_vertex_attribute_descriptions = &vertex_attributes,
+        .vertex_binding_description_count = 0,
+        .p_vertex_binding_descriptions = null,
+        .vertex_attribute_description_count = 0,
+        .p_vertex_attribute_descriptions = null,
     };
 
     const input_assembly_state = vk.PipelineInputAssemblyStateCreateInfo{
@@ -932,7 +932,7 @@ pub fn main() !void {
             &shader_data_buffers[frame_index].device_address,
         );
 
-        device_dispatch.cmdDrawIndexed(cb, @intCast(indices.items.len), 1, 0, 0, 0);
+        device_dispatch.cmdDrawIndexed(cb, 3, 1, 0, 0, 0);
         device_dispatch.cmdEndRendering(cb);
 
         const barrier_present = vk.ImageMemoryBarrier2{
@@ -1070,16 +1070,4 @@ pub fn main() !void {
 
     // quit
     try device_dispatch.deviceWaitIdle(device);
-}
-
-const expect = std.testing.expect;
-const expectEqual = std.testing.expectEqual;
-
-test "load_spot" {
-    const spot = try tinyobj.loadObjAlloc("assets/spot_normals_fixed.obj");
-
-    std.debug.print("num_faces: {}, num_face_num_verts: {}\n", .{
-        spot.attrib.num_faces,
-        spot.attrib.num_face_num_verts,
-    });
 }

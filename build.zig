@@ -3,7 +3,7 @@ const cimgui = @import("cimgui_zig");
 const Renderer = cimgui.Renderer;
 const Platform = cimgui.Platform;
 
-pub fn build(b: *std.Build) void {
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -60,7 +60,17 @@ pub fn build(b: *std.Build) void {
     exe.root_module.link_libc = true;
 
     // shaders
-    addShader(b, exe, "shader");
+    var shader_dir = try b.build_root.handle.openDir("shaders/", .{ .iterate = true });
+    defer shader_dir.close();
+
+    var iter = shader_dir.iterate();
+    while (try iter.next()) |shader| {
+        if (shader.kind != .file) continue;
+        if (!std.mem.endsWith(u8, shader.name, ".slang")) continue;
+
+        const name = shader.name[0 .. shader.name.len - ".slang".len]; // strip ".slang"
+        addShader(b, exe, name);
+    }
 
     b.installArtifact(exe);
 
@@ -85,7 +95,6 @@ pub fn build(b: *std.Build) void {
 }
 
 fn addShader(b: *std.Build, exe: *std.Build.Step.Compile, name: []const u8) void {
-    std.debug.print("shader", .{});
     const source = std.fmt.allocPrint(b.allocator, "shaders/{s}.slang", .{name}) catch @panic("OOM");
     const outpath = std.fmt.allocPrint(b.allocator, "src/shaders/{s}.spv", .{name}) catch @panic("OOM");
 
