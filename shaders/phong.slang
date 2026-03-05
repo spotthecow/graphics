@@ -53,14 +53,19 @@ VSOutput main(VSInput input, uniform ShaderData *shaderData, uint instanceIndex:
 [shader("fragment")]
 float4 main(VSOutput input)
 {
-    // Phong lighting
     float3 N = normalize(input.Normal);
     float3 L = normalize(input.LightVec);
     float3 V = normalize(input.ViewVec);
     float3 R = reflect(-L, N);
-    float3 diffuse = max(dot(N, L), 0.0025);
-    float3 specular = pow(max(dot(R, V), 0.0), 16.0) * 0.75;
-    // Sample from texture
+
+    float3 ambient = 0.00;
+
+    float NdotL = dot(N, L);
+    float3 diffuse = saturate(NdotL * 0.5 + 0.5);
+
+    float3 specular = pow(max(dot(R, V), 0.0), 32.0) * 0.4;
+
     float3 color = textures[NonUniformResourceIndex(input.InstanceIndex)].Sample(input.UV).rgb * input.Factor;
-    return float4(diffuse * color.rgb + specular, 1.0);
+
+    return float4(ambient + diffuse * color + specular, 1.0);
 }

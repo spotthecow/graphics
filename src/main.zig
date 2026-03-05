@@ -163,7 +163,7 @@ pub fn main() !void {
         .image_sharing_mode = .exclusive,
         .pre_transform = .{ .identity_bit_khr = true },
         .composite_alpha = .{ .opaque_bit_khr = true },
-        .present_mode = .fifo_khr,
+        .present_mode = .immediate_khr,
         .clipped = .true,
     };
 
@@ -209,11 +209,24 @@ pub fn main() !void {
     var depth_image_ci = vk.ImageCreateInfo{
         .image_type = .@"2d",
         .format = depth_format,
-        .extent = .{ .width = @intCast(sdl_win_bounds.w), .height = @intCast(sdl_win_bounds.h), .depth = 1 },
+        .extent = .{ .width = sdl_win_bounds.w, .height = sdl_win_bounds.h, .depth = 1 },
         .mip_levels = 1,
-        .samples = .{ .@"1_bit" = true },
+        .samples = .{ .@"4_bit" = true },
         .tiling = .optimal,
         .usage = .{ .depth_stencil_attachment_bit = true },
+        .initial_layout = .undefined,
+        .array_layers = 1,
+        .sharing_mode = .exclusive,
+    };
+
+    var msaa_image_ci = vk.ImageCreateInfo{
+        .image_type = .@"2d",
+        .format = image_fmt.format,
+        .extent = .{ .width = sdl_win_bounds.w, .height = sdl_win_bounds.h, .depth = 1 },
+        .mip_levels = 1,
+        .samples = .{ .@"4_bit" = true },
+        .tiling = .optimal,
+        .usage = .{ .color_attachment_bit = true, .transient_attachment_bit = true },
         .initial_layout = .undefined,
         .array_layers = 1,
         .sharing_mode = .exclusive,
@@ -224,14 +237,13 @@ pub fn main() !void {
         .usage = vma.MEMORY_USAGE_AUTO,
     };
 
-    var depth_image = try vma.createImage(
-        vma_allocator,
-        &depth_image_ci,
-        &alloc_ci,
-    );
+    var depth_image = try vma.createImage(vma_allocator, &depth_image_ci, &alloc_ci);
     defer vma.destroyImage(vma_allocator, depth_image.image, depth_image.allocation);
 
-    const depth_view_ci = vk.ImageViewCreateInfo{
+    var msaa_image = try vma.createImage(vma_allocator, &msaa_image_ci, &alloc_ci);
+    defer vma.destroyImage(vma_allocator, msaa_image.image, msaa_image.allocation);
+
+    var depth_view_ci = vk.ImageViewCreateInfo{
         .image = depth_image.image,
         .view_type = .@"2d",
         .format = depth_format,
@@ -244,8 +256,22 @@ pub fn main() !void {
         },
         .components = util.component_identity,
     };
-
     var depth_image_view = try device_dispatch.createImageView(device, &depth_view_ci, null);
+
+    var msaa_view_ci = vk.ImageViewCreateInfo{
+        .image = msaa_image.image,
+        .view_type = .@"2d",
+        .format = image_fmt.format,
+        .components = util.component_identity,
+        .subresource_range = .{
+            .aspect_mask = .{ .color_bit = true },
+            .base_array_layer = 0,
+            .base_mip_level = 0,
+            .layer_count = 1,
+            .level_count = 1,
+        },
+    };
+    var msaa_image_view = try device_dispatch.createImageView(device, &msaa_view_ci, null);
 
     const spot = try tinyobj.loadObjAlloc("assets/spot_smooth.obj");
     defer tinyobj.attrib_free(@constCast(&spot.attrib));
@@ -373,7 +399,7 @@ pub fn main() !void {
     try device_dispatch.allocateCommandBuffers(device, &cmd_buf_alloc_ci, &command_buffers);
 
     const ktx_texture = try ktx.Texture.createFromNamedFile(
-        "assets/spot_texture.ktx",
+        "assets/spot_mip.ktx",
         .{ .load_image_data_bit = true },
     );
     defer ktx_texture.destroy();
@@ -621,7 +647,7 @@ pub fn main() !void {
         null,
     );
 
-    const shader = @embedFile("shaders/tri.spv");
+    const shader = @embedFile("shaders/phong.spv");
     const shader_module_ci = vk.ShaderModuleCreateInfo{
         .code_size = shader.len,
         .p_code = @ptrCast(@alignCast(shader.ptr)),
@@ -641,23 +667,23 @@ pub fn main() !void {
     };
     const pipeline_layout = try device_dispatch.createPipelineLayout(device, &pipeline_layout_ci, null);
 
-    // const vertex_binding = vk.VertexInputBindingDescription{
-    //     .binding = 0,
-    //     .stride = @sizeOf(Vertex),
-    //     .input_rate = .vertex,
-    // };
+    const vertex_binding = vk.VertexInputBindingDescription{
+        .binding = 0,
+        .stride = @sizeOf(Vertex),
+        .input_rate = .vertex,
+    };
 
-    // const vertex_attributes = [_]vk.VertexInputAttributeDescription{
-    //     .{ .location = 0, .binding = 0, .format = .r32g32b32_sfloat, .offset = @offsetOf(Vertex, "pos") },
-    //     .{ .location = 1, .binding = 0, .format = .r32g32b32_sfloat, .offset = @offsetOf(Vertex, "normal") },
-    //     .{ .location = 2, .binding = 0, .format = .r32g32_sfloat, .offset = @offsetOf(Vertex, "uv") },
-    // };
+    const vertex_attributes = [_]vk.VertexInputAttributeDescription{
+        .{ .location = 0, .binding = 0, .format = .r32g32b32_sfloat, .offset = @offsetOf(Vertex, "pos") },
+        .{ .location = 1, .binding = 0, .format = .r32g32b32_sfloat, .offset = @offsetOf(Vertex, "normal") },
+        .{ .location = 2, .binding = 0, .format = .r32g32_sfloat, .offset = @offsetOf(Vertex, "uv") },
+    };
 
     const vertex_input_state = vk.PipelineVertexInputStateCreateInfo{
-        .vertex_binding_description_count = 0,
-        .p_vertex_binding_descriptions = null,
-        .vertex_attribute_description_count = 0,
-        .p_vertex_attribute_descriptions = null,
+        .vertex_binding_description_count = 1,
+        .p_vertex_binding_descriptions = @ptrCast(&vertex_binding),
+        .vertex_attribute_description_count = 3,
+        .p_vertex_attribute_descriptions = &vertex_attributes,
     };
 
     const input_assembly_state = vk.PipelineInputAssemblyStateCreateInfo{
@@ -729,7 +755,12 @@ pub fn main() !void {
         .blend_enable = .false,
         .color_blend_op = .add,
         .dst_alpha_blend_factor = .zero,
-        .color_write_mask = .{ .r_bit = true, .g_bit = true, .b_bit = true, .a_bit = true },
+        .color_write_mask = .{
+            .r_bit = true,
+            .g_bit = true,
+            .b_bit = true,
+            .a_bit = true,
+        },
         .dst_color_blend_factor = .zero,
         .src_alpha_blend_factor = .zero,
         .src_color_blend_factor = .zero,
@@ -753,7 +784,7 @@ pub fn main() !void {
         .rasterizer_discard_enable = .false,
     };
     const multisample_state = vk.PipelineMultisampleStateCreateInfo{
-        .rasterization_samples = .{ .@"1_bit" = true },
+        .rasterization_samples = .{ .@"4_bit" = true },
         .alpha_to_coverage_enable = .false,
         .alpha_to_one_enable = .false,
         .min_sample_shading = 0,
@@ -818,7 +849,25 @@ pub fn main() !void {
         };
         try device_dispatch.beginCommandBuffer(cb, &cb_bi);
 
-        const output_barriers: [2]vk.ImageMemoryBarrier2 = .{
+        const output_barriers: [3]vk.ImageMemoryBarrier2 = .{
+            vk.ImageMemoryBarrier2{
+                .src_stage_mask = .{ .color_attachment_output_bit = true },
+                .src_access_mask = .{ .color_attachment_write_bit = true },
+                .dst_stage_mask = .{ .color_attachment_output_bit = true },
+                .dst_access_mask = .{ .color_attachment_write_bit = true },
+                .old_layout = .undefined,
+                .new_layout = .color_attachment_optimal,
+                .image = msaa_image.image,
+                .src_queue_family_index = vk.QUEUE_FAMILY_IGNORED,
+                .dst_queue_family_index = vk.QUEUE_FAMILY_IGNORED,
+                .subresource_range = .{
+                    .aspect_mask = .{ .color_bit = true },
+                    .level_count = 1,
+                    .layer_count = 1,
+                    .base_mip_level = 0,
+                    .base_array_layer = 0,
+                },
+            },
             vk.ImageMemoryBarrier2{
                 .src_stage_mask = .{ .color_attachment_output_bit = true },
                 .src_access_mask = .{},
@@ -857,21 +906,22 @@ pub fn main() !void {
             },
         };
         const barrier_dependency_info = vk.DependencyInfo{
-            .image_memory_barrier_count = 2,
+            .image_memory_barrier_count = output_barriers.len,
             .p_image_memory_barriers = @ptrCast(&output_barriers),
         };
         device_dispatch.cmdPipelineBarrier2(cb, &barrier_dependency_info);
 
         const color_attachment_info = vk.RenderingAttachmentInfo{
-            .image_view = swapchain_image_views[image_index.image_index],
-            .image_layout = .attachment_optimal,
+            .image_view = msaa_image_view,
+            .image_layout = .color_attachment_optimal,
             .load_op = .clear,
             .store_op = .store,
-            .resolve_image_layout = .undefined,
-            .resolve_mode = .{},
+            .resolve_image_layout = .color_attachment_optimal,
+            .resolve_image_view = swapchain_image_views[image_index.image_index],
+            .resolve_mode = .{ .average_bit = true },
             .clear_value = .{
                 .color = .{
-                    .float_32 = .{ 0.0, 0.0, 0.0, 1.0 },
+                    .float_32 = .{ 0.5, 0.5, 0.5, 1.0 },
                 },
             },
         };
@@ -880,7 +930,7 @@ pub fn main() !void {
             .image_layout = .attachment_optimal,
             .load_op = .clear,
             .store_op = .dont_care,
-            .resolve_image_layout = .undefined,
+            .resolve_image_layout = .color_attachment_optimal,
             .resolve_mode = .{},
             .clear_value = .{
                 .depth_stencil = .{ .depth = 1, .stencil = 0 },
@@ -932,7 +982,7 @@ pub fn main() !void {
             &shader_data_buffers[frame_index].device_address,
         );
 
-        device_dispatch.cmdDrawIndexed(cb, 3, 1, 0, 0, 0);
+        device_dispatch.cmdDrawIndexed(cb, @intCast(indices.items.len), 1, 0, 0, 0);
         device_dispatch.cmdEndRendering(cb);
 
         const barrier_present = vk.ImageMemoryBarrier2{
@@ -997,8 +1047,8 @@ pub fn main() !void {
 
             if (event.type == sdl.EVENT_MOUSE_MOTION) {
                 if (event.button.button == sdl.BUTTON_LEFT) {
-                    object_rotation.xMut().* -= event.motion.yrel * elapsed_time;
-                    object_rotation.yMut().* += event.motion.xrel * elapsed_time;
+                    object_rotation.xMut().* -= event.motion.yrel * elapsed_time * 0.25;
+                    object_rotation.yMut().* += event.motion.xrel * elapsed_time * 0.25;
                 }
             }
 
@@ -1042,28 +1092,29 @@ pub fn main() !void {
                     swapchain_image_views[i] = try device_dispatch.createImageView(device, &view_ci, null);
                 }
                 device_dispatch.destroySwapchainKHR(device, swapchain_ci.old_swapchain, null);
+
                 vma.destroyImage(vma_allocator, depth_image.image, depth_image.allocation);
+                vma.destroyImage(vma_allocator, msaa_image.image, msaa_image.allocation);
+
                 device_dispatch.destroyImageView(device, depth_image_view, null);
+                device_dispatch.destroyImageView(device, msaa_image_view, null);
+
                 depth_image_ci.extent = .{ .width = resized.w, .height = resized.h, .depth = 1 };
-                const depth_alloc_ci = vma.AllocationCreateInfo{
+                msaa_image_ci.extent = .{ .width = resized.w, .height = resized.h, .depth = 1 };
+
+                const resized_alloc_ci = vma.AllocationCreateInfo{
                     .flags = vma.ALLOCATION_CREATE_DEDICATED_MEMORY_BIT,
                     .usage = vma.MEMORY_USAGE_AUTO,
                 };
-                depth_image = try vma.createImage(vma_allocator, &depth_image_ci, &depth_alloc_ci);
-                const view_ci = vk.ImageViewCreateInfo{
-                    .image = depth_image.image,
-                    .view_type = .@"2d",
-                    .format = depth_format,
-                    .components = util.component_identity,
-                    .subresource_range = .{
-                        .aspect_mask = .{ .depth_bit = true },
-                        .layer_count = 1,
-                        .level_count = 1,
-                        .base_array_layer = 0,
-                        .base_mip_level = 0,
-                    },
-                };
-                depth_image_view = try device_dispatch.createImageView(device, &view_ci, null);
+
+                depth_image = try vma.createImage(vma_allocator, &depth_image_ci, &resized_alloc_ci);
+                msaa_image = try vma.createImage(vma_allocator, &msaa_image_ci, &resized_alloc_ci);
+
+                depth_view_ci.image = depth_image.image;
+                msaa_view_ci.image = msaa_image.image;
+
+                depth_image_view = try device_dispatch.createImageView(device, &depth_view_ci, null);
+                msaa_image_view = try device_dispatch.createImageView(device, &msaa_view_ci, null);
             }
         }
     }
