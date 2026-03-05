@@ -144,6 +144,17 @@ pub fn main() !void {
     );
     const surface_fmts = try instance_dispatch.getPhysicalDeviceSurfaceFormatsAllocKHR(devices[device_index], surface, allocator);
 
+    const present_modes = try instance_dispatch.getPhysicalDeviceSurfacePresentModesAllocKHR(devices[device_index], surface, allocator);
+    for (present_modes) |mode| {
+        std.log.debug("present mode: {}", .{mode});
+    }
+
+    var image_count = surface_caps.min_image_count + 1;
+    if (surface_caps.max_image_count > 0) {
+        image_count = @min(image_count, surface_caps.max_image_count);
+    }
+    std.log.debug("min_image_count: {}", .{image_count});
+
     const image_fmt: vk.SurfaceFormatKHR = for (surface_fmts) |fmt| {
         if (fmt.color_space == .srgb_nonlinear_khr and fmt.format == .b8g8r8a8_srgb) {
             break fmt;
@@ -154,7 +165,7 @@ pub fn main() !void {
 
     var swapchain_ci = vk.SwapchainCreateInfoKHR{
         .surface = surface,
-        .min_image_count = surface_caps.min_image_count,
+        .min_image_count = image_count,
         .image_format = image_fmt.format,
         .image_color_space = image_fmt.color_space,
         .image_extent = .{ .width = surface_caps.current_extent.width, .height = surface_caps.current_extent.height },
@@ -173,7 +184,7 @@ pub fn main() !void {
         swapchain,
         allocator,
     );
-    var swapchain_image_views: [2]vk.ImageView = undefined;
+    var swapchain_image_views = try allocator.alloc(vk.ImageView, image_count);
     for (0..swapchain_image_views.len) |i| {
         const view_ci = vk.ImageViewCreateInfo{
             .image = swapchain_images[i],
@@ -213,7 +224,7 @@ pub fn main() !void {
         .mip_levels = 1,
         .samples = .{ .@"4_bit" = true },
         .tiling = .optimal,
-        .usage = .{ .depth_stencil_attachment_bit = true },
+        .usage = .{ .depth_stencil_attachment_bit = true, .transient_attachment_bit = true },
         .initial_layout = .undefined,
         .array_layers = 1,
         .sharing_mode = .exclusive,
@@ -234,7 +245,7 @@ pub fn main() !void {
 
     const alloc_ci = vma.AllocationCreateInfo{
         .flags = vma.ALLOCATION_CREATE_DEDICATED_MEMORY_BIT,
-        .usage = vma.MEMORY_USAGE_AUTO,
+        .usage = vma.MEMORY_USAGE_GPU_LAZILY_ALLOCATED,
     };
 
     var depth_image = try vma.createImage(vma_allocator, &depth_image_ci, &alloc_ci);
@@ -559,7 +570,7 @@ pub fn main() !void {
         .mipmap_mode = .linear,
         .anisotropy_enable = .true,
         .max_anisotropy = 8.0,
-        .max_lod = @floatFromInt(ktx_texture.handle.numLevels),
+        .max_lod = vk.LOD_CLAMP_NONE,
         .address_mode_u = .repeat,
         .address_mode_v = .repeat,
         .address_mode_w = .repeat,
@@ -1071,7 +1082,7 @@ pub fn main() !void {
                 swapchain_ci.old_swapchain = swapchain;
                 swapchain_ci.image_extent = .{ .width = resized.w, .height = resized.h };
                 swapchain = try device_dispatch.createSwapchainKHR(device, &swapchain_ci, null);
-                for (&swapchain_image_views) |*view| {
+                for (swapchain_image_views) |*view| {
                     device_dispatch.destroyImageView(device, view.*, null);
                 }
                 swapchain_images = try device_dispatch.getSwapchainImagesAllocKHR(device, swapchain, allocator);
@@ -1104,7 +1115,7 @@ pub fn main() !void {
 
                 const resized_alloc_ci = vma.AllocationCreateInfo{
                     .flags = vma.ALLOCATION_CREATE_DEDICATED_MEMORY_BIT,
-                    .usage = vma.MEMORY_USAGE_AUTO,
+                    .usage = vma.MEMORY_USAGE_GPU_LAZILY_ALLOCATED,
                 };
 
                 depth_image = try vma.createImage(vma_allocator, &depth_image_ci, &resized_alloc_ci);

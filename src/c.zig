@@ -27,13 +27,14 @@ pub const sdl = struct {
     pub const init = c.SDL_Init;
     pub const pollEvent = c.SDL_PollEvent;
     pub const quit = c.SDL_Quit;
-    pub const setWindowTitleb = c.SDL_SetWindowTitle;
+    pub const setWindowTitle = c.SDL_SetWindowTitle;
     pub const showWindow = c.SDL_ShowWindow;
     pub const vulkan_GetInstanceExtensions = c.SDL_Vulkan_GetInstanceExtensions;
     pub const vulkan_GetVkGetInstanceProcAddr = c.SDL_Vulkan_GetVkGetInstanceProcAddr;
     pub const vulkan_GetPresentationSupport = c.SDL_Vulkan_GetPresentationSupport;
     pub const vulkan_LoadLibrary = c.SDL_Vulkan_LoadLibrary;
     pub const getTicks = c.SDL_GetTicks;
+    pub const setWindowFullscreen = c.SDL_SetWindowFullscreen;
 
     pub fn getWindowSize(window: *Window) !struct { w: u32, h: u32 } {
         var w_out: c_int = 0;
@@ -194,6 +195,7 @@ pub const vma = struct {
     pub const ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT = c.VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT;
     pub const ALLOCATION_CREATE_MAPPED_BIT = c.VMA_ALLOCATION_CREATE_MAPPED_BIT;
     pub const ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT = c.VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
+    pub const MEMORY_USAGE_GPU_LAZILY_ALLOCATED = c.VMA_MEMORY_USAGE_GPU_LAZILY_ALLOCATED;
 };
 
 //
