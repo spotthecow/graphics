@@ -58,12 +58,12 @@ float4 main(VSOutput input)
     float3 V = normalize(input.ViewVec);
     float3 R = reflect(-L, N);
 
-    float3 ambient = 0.00;
+    float3 ambient = 0.01;
 
     float NdotL = dot(N, L);
     float3 diffuse = saturate(NdotL * 0.5 + 0.5);
 
-    float3 specular = pow(max(dot(R, V), 0.0), 32.0) * 0.4;
+    float3 specular = pow(max(dot(R, V), 0.0), 32.0) * 0.2;
 
     float3 color = textures[NonUniformResourceIndex(input.InstanceIndex)].Sample(input.UV).rgb * input.Factor;
 
